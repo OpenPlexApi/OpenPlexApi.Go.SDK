@@ -2,3 +2,4 @@ src/
 verified-generated/
 candidate/
 candidate.tar.gz
+.verification/

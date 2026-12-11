@@ -21,3 +21,7 @@ SDK versions are proposed independently through Conventional Commits and release
 After acceptance, the publication workflow checks the successful candidate run, exact run attempt, repository, default-branch workflow path, manifest and checksums. It commits the exact candidate module source at the repository root and tags that tree as `v<version>`. Retries compare the existing tag tree before continuing. A GitHub Release carries a frozen source archive, generation manifest, native Go API export and checksums. The publication path has not been rehearsed end to end and remains explicitly held.
 
 The candidate uses native Go generator mappings: `enumClassPrefix` to keep enum constants distinct, `MediaContainer=PlexMediaContainer` and `ServerConfiguration=OpenApiServerConfiguration` for model collisions, and field mappings for `guid`/`Guid` and `rating`/`Rating`. Generator-authored API/model tests are disabled because their output does not compile; acceptance runs a deterministic `httptest` consumer fixture against the generated module. Publication remains blocked until release/version approval; XML and WebSocket upgrade handling are not added as custom facades.
+
+## Verified locally
+
+Clean generation from the checksum-verified spec `v0.3.0` compiles and passes the external HTTP consumer test. Native API export and comparison of identical exports pass, as do the version-gate tests. Workflow provenance checks reject wrong attempts, failed runs and wrong branches. Live GitHub/tag-publication rehearsal remains pending; publication is not activated.
