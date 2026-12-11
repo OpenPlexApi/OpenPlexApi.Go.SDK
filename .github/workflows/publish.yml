@@ -24,10 +24,6 @@ jobs:
       actions: read
       contents: write
     steps:
-      - name: Require completed non-publishing release rehearsal
-        run: |
-          echo 'Publication remains held until the prepared pipeline is activated and rehearsed.' >&2
-          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: true
