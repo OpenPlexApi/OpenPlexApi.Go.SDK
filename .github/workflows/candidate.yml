@@ -89,7 +89,7 @@ jobs:
           set -euo pipefail
           mkdir -p candidate
           assessment="$RUNNER_TEMP/version-assessment.json"
-          release_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases" | jq -r 'sort_by(.created_at) | map(select(.draft == false and .prerelease == false)) | last | .tag_name // empty')"
+          release_tag="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r '[.[][] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")) | {tag:.,version:(ltrimstr("v") | split(".") | map(tonumber))}] | sort_by(.version) | last | .tag // empty')"
           config_sha="$(sha256sum openapi-generator-config.yaml .github/workflows/candidate.yml | sha256sum | cut -d' ' -f1)"
           tree_sha="$(cd src && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
           (cd src && go run golang.org/x/exp/cmd/apidiff@b1bff2ab1152 -w "$RUNNER_TEMP/current-api.export" github.com/OpenPlexApi/OpenPlexApi.Go.SDK)

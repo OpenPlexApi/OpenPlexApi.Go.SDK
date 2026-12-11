@@ -10,6 +10,10 @@ on:
         description: Exact successful candidate workflow run attempt
         required: true
         type: string
+      candidate_sha:
+        description: Exact SDK source commit approved for publication
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -32,15 +36,17 @@ jobs:
           name: candidate-${{ inputs.candidate_run }}-${{ inputs.candidate_attempt }}
           github-token: ${{ github.token }}
           run-id: ${{ inputs.candidate_run }}
-          path: candidate
+          path: ${{ runner.temp }}/candidate-artifact
       - name: Verify candidate and publish exact module source
         env:
           RUN_ID: ${{ inputs.candidate_run }}
           RUN_ATTEMPT: ${{ inputs.candidate_attempt }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ && "$RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
           run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT")"
           test "$(jq -r .run_attempt <<<"$run")" = "$RUN_ATTEMPT"
           test "$(jq -r .status <<<"$run")" = completed
@@ -50,17 +56,16 @@ jobs:
           test "$(jq -r .event <<<"$run")" = workflow_dispatch
           test "$(jq -r .path <<<"$run")" = .github/workflows/candidate.yml
           test "$(jq -r .head_branch <<<"$run")" = "$(gh repo view "$GITHUB_REPOSITORY" --json defaultBranchRef --jq .defaultBranchRef.name)"
-          run_sha="$(jq -r .head_sha <<<"$run")"
-          mkdir candidate-extract
-          tar -xzf candidate/candidate.tar.gz -C candidate-extract
-          cd candidate-extract/candidate
+          mkdir "$RUNNER_TEMP/candidate-extract"
+          tar -xzf "$RUNNER_TEMP/candidate-artifact/candidate.tar.gz" -C "$RUNNER_TEMP/candidate-extract"
+          cd "$RUNNER_TEMP/candidate-extract/candidate"
           sha256sum --check SHA256SUMS
           jq -e '.state == "ready"' result.json
           jq -e '(.status == "ready") and (.compatibility == "compatible" or .compatibility == "breaking" or .compatibility == "initial")' api-compatibility.json
           jq -e --slurpfile status api-compatibility.json '.sdk.version == $status[0].candidateVersion and .spec.bundleSha256 == $status[0].specSha256' generation-manifest.json
           test "$(cd src && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" = "$(jq -r .sdkTreeSha256 api-compatibility.json)"
           test -f go-api.export
-          jq -e --arg sha "$run_sha" --arg repo "$GITHUB_REPOSITORY" '.sdk.inputCommit == $sha and .sdk.repository == $repo and .sdk.language == "go" and (.spec.tag | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) and (.spec.commit | test("^[0-9a-f]{40}$"))' generation-manifest.json
+          jq -e --arg sha "$CANDIDATE_SHA" --arg repo "$GITHUB_REPOSITORY" '.sdk.inputCommit == $sha and .sdk.repository == $repo and .sdk.language == "go" and (.spec.tag | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) and (.spec.commit | test("^[0-9a-f]{40}$"))' generation-manifest.json
           version="$(jq -r .sdk.version generation-manifest.json)"
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]
           major="${version%%.*}"
@@ -101,7 +106,9 @@ jobs:
           sha256sum OpenPlexApi.Go.SDK-"$tag".tar.gz generation-manifest.json go-api.export api-compatibility.json > OpenPlexApi.Go.SDK-"$tag".SHA256SUMS
           printf '%s\n' "OpenPlexApi.Go.SDK-$tag.tar.gz" generation-manifest.json go-api.export api-compatibility.json "OpenPlexApi.Go.SDK-$tag.SHA256SUMS" > assets.list
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "Go SDK $tag" --notes "Frozen source for github.com/OpenPlexApi/OpenPlexApi.Go.SDK. The attached manifest records the verified candidate provenance."
+            prerelease=false
+            [[ "$version" != *-* ]] || prerelease=true
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease="$prerelease" --title "Go SDK $tag" --notes "Frozen source for github.com/OpenPlexApi/OpenPlexApi.Go.SDK. The attached manifest records the verified candidate provenance."
           fi
           while IFS= read -r asset; do
             assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')

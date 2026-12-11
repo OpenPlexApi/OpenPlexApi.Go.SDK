@@ -12,7 +12,7 @@ jq -e '
   (.specSha256 | type == "string" and test("^[0-9a-f]{64}$")) and
   (.configurationSha256 | type == "string" and test("^[0-9a-f]{64}$")) and
   (.sdkTreeSha256 | type == "string" and test("^[0-9a-f]{64}$")) and
-  ((.baselineVersion == null) or (.baselineVersion | type == "string" and test("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))) and
+  ((.baselineVersion == null) or (.baselineVersion | type == "string" and test("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"))) and
   (.apiCompatibility == "compatible" or .apiCompatibility == "breaking" or .apiCompatibility == "initial") and
   (.requiredBump == "none" or .requiredBump == "patch" or .requiredBump == "minor" or .requiredBump == "major")
 ' "$assessment" >/dev/null
@@ -40,7 +40,7 @@ if [[ "$compatibility" == initial ]]; then
   [[ -z "$baseline" ]] || { echo 'Initial release must not claim a baseline' >&2; exit 1; }
 else
   [[ -n "$baseline" ]] || { echo 'A published baseline is required' >&2; exit 1; }
-  old_major=${baseline%%.*}; old_rest=${baseline#*.}; old_minor=${old_rest%%.*}; old_patch=${old_rest#*.}
+  old_major=${baseline%%.*}; old_rest=${baseline#*.}; old_minor=${old_rest%%.*}; old_patch=${old_rest#*.}; old_patch=${old_patch%%-*}
   new_major=${candidate%%.*}; new_rest=${candidate#*.}; new_minor=${new_rest%%.*}; new_patch=${new_rest#*.}; new_patch=${new_patch%%-*}
   case "$required" in
     major) (( new_major > old_major )) || { echo 'Candidate must increment major above baseline' >&2; exit 1; } ;;
