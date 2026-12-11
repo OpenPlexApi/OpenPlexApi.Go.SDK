@@ -45,3 +45,45 @@ func TestHostedAccountDestinationAndHeaders(t *testing.T) {
 		t.Fatalf("unexpected JSON wire value: %s", encoded)
 	}
 }
+func TestPMSAndHostedClientsUseSeparateDestinationsAndTokens(t *testing.T) {
+	requests := make(chan *http.Request, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Clone(context.Background())
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"MediaContainer":{"size":0}}`))
+	}))
+	defer server.Close()
+
+	configuration := openplexapi.NewConfiguration()
+	configuration.Servers = openplexapi.ServerConfigurations{{URL: server.URL}}
+	configuration.OperationServers["PlexTvUsersAPIService.GetAccountJSON"] = openplexapi.ServerConfigurations{{URL: server.URL}}
+	client := openplexapi.NewAPIClient(configuration)
+
+	pmsContext := context.WithValue(context.Background(), openplexapi.ContextAPIKeys, map[string]openplexapi.APIKey{"token": {Key: "pms-secret"}})
+	_, response, err := client.LibraryAPI.GetLibrarySectionsFallback(pmsContext).Execute()
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	pmsRequest := <-requests
+	if pmsRequest.URL.Path != "/library/sections/" || pmsRequest.Header.Get("X-Plex-Token") != "pms-secret" {
+		t.Fatalf("unexpected PMS request: %s %s token=%q", pmsRequest.Method, pmsRequest.URL, pmsRequest.Header.Get("X-Plex-Token"))
+	}
+	if got := pmsRequest.Header.Get("Accept"); got != "application/json, text/html" {
+		t.Fatalf("unexpected PMS Accept: %q", got)
+	}
+
+	hostedContext := context.WithValue(context.Background(), openplexapi.ContextAPIKeys, map[string]openplexapi.APIKey{"token": {Key: "hosted-secret"}})
+	_, response, err = client.PlexTvUsersAPI.GetAccountJSON(hostedContext).Execute()
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	hostedRequest := <-requests
+	if hostedRequest.URL.Path != "/users/account.json" || hostedRequest.Header.Get("X-Plex-Token") != "hosted-secret" {
+		t.Fatalf("unexpected hosted request: %s %s token=%q", hostedRequest.Method, hostedRequest.URL, hostedRequest.Header.Get("X-Plex-Token"))
+	}
+	if pmsRequest.Header.Get("X-Plex-Token") == hostedRequest.Header.Get("X-Plex-Token") {
+		t.Fatal("PMS and hosted requests shared credentials")
+	}
+}
