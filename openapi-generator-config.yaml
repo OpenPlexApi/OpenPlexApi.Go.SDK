@@ -1,8 +1,0 @@
-packageName: openplexapi
-hideGenerationTimestamp: true
-structPrefix: true
-enumClassPrefix: true
-isGoSubmodule: false
-gitHost: github.com
-gitUserId: OpenPlexApi
-gitRepoId: OpenPlexApi.Go.SDK
