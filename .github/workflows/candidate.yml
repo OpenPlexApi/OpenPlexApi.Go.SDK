@@ -92,6 +92,8 @@ jobs:
           release_tag="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r '[.[][] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")) | {tag:.,version:(ltrimstr("v") | split(".") | map(tonumber))}] | sort_by(.version) | last | .tag // empty')"
           config_sha="$(sha256sum openapi-generator-config.yaml .github/workflows/candidate.yml | sha256sum | cut -d' ' -f1)"
           tree_sha="$(cd src && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          meaningful_sha=$(go run scripts/meaningful-source.go src)
+          printf 'MEANINGFUL_SHA=%s\n' "$meaningful_sha" >> "$GITHUB_ENV"
           (cd src && go run golang.org/x/exp/cmd/apidiff@b1bff2ab1152 -w "$RUNNER_TEMP/current-api.export" github.com/OpenPlexApi/OpenPlexApi.Go.SDK)
           if [[ -z "$release_tag" ]]; then
             jq -n --arg version "$SDK_VERSION" --arg spec "$SPEC_SHA256" --arg config "$config_sha" --arg tree "$tree_sha" '{schemaVersion:1,candidateVersion:$version,baselineVersion:null,specSha256:$spec,configurationSha256:$config,sdkTreeSha256:$tree,apiCompatibility:"initial",requiredBump:"none"}' > "$assessment"
@@ -114,12 +116,12 @@ jobs:
             git log --format=%B "$release_tag..HEAD" > "$RUNNER_TEMP/commits.txt"
             if grep -Eq '^([a-z]+)(\([^)]*\))?!:|^BREAKING CHANGE:' "$RUNNER_TEMP/commits.txt"; then bump=major
             elif grep -Eq '^feat(\([^)]*\))?:' "$RUNNER_TEMP/commits.txt" && [[ "$bump" != major ]]; then bump=minor; fi
-            if [[ ! -s "$comparison" ]] && jq -e --arg tree "$tree_sha" --arg config "$config_sha" '.sdkTreeSha256 == $tree and .configurationSha256 == $config' "$RUNNER_TEMP/api-compatibility.json" >/dev/null; then bump=none; fi
+            if [[ ! -s "$comparison" ]] && jq -e --arg semantic "$meaningful_sha" --arg config "$config_sha" '.sdk.meaningfulSourceSha256 == $semantic and .configuration.sha256 == $config' "$RUNNER_TEMP/generation-manifest.json" >/dev/null; then bump=none; fi
             jq -n --arg version "$SDK_VERSION" --arg baseline "$baseline_version" --arg spec "$SPEC_SHA256" --arg config "$config_sha" --arg tree "$tree_sha" --arg api "$api" --arg bump "$bump" '{schemaVersion:1,candidateVersion:$version,baselineVersion:$baseline,specSha256:$spec,configurationSha256:$config,sdkTreeSha256:$tree,apiCompatibility:$api,requiredBump:$bump}' > "$assessment"
             cp "$comparison" candidate/api-diff.txt
           fi
           review=-
-          if [[ -n "$VERSION_REVIEW" ]]; then printf '%s' "$VERSION_REVIEW" > "$RUNNER_TEMP/version-review.json"; review="$RUNNER_TEMP/version-review.json"; fi
+          if [[ -n "$VERSION_REVIEW" ]] && ! jq -e '.apiCompatibility == "compatible" and .requiredBump == "none"' "$assessment" >/dev/null; then printf '%s' "$VERSION_REVIEW" > "$RUNNER_TEMP/version-review.json"; review="$RUNNER_TEMP/version-review.json"; fi
           scripts/version-gate.sh "$assessment" "$review" candidate/api-compatibility.json
           cp "$assessment" candidate/version-assessment.json
           cp "$RUNNER_TEMP/current-api.export" candidate/go-api.export
@@ -131,6 +133,8 @@ jobs:
           cat > candidate/generation-manifest.json <<EOF
           {"schemaVersion":1,"spec":{"repository":"OpenPlexApi/OpenPlexApi.Specification","version":"${SPEC_TAG#v}","tag":"$SPEC_TAG","commit":"$SPEC_SHA","bundleAsset":"plex-open-api.yaml","bundleSha256":"$SPEC_SHA256"},"sdk":{"repository":"$GITHUB_REPOSITORY","inputCommit":"$SDK_SHA","checkoutCommit":"$(git rev-parse HEAD)","language":"go","version":"$SDK_VERSION"},"generator":{"name":"OpenAPI Generator","version":"7.28.0","jarSha256":"$(sha256sum "$RUNNER_TEMP/openapi-generator-cli.jar"|cut -d' ' -f1)","generator":"go"},"configuration":{"path":"openapi-generator-config.yaml","sha256":"$(sha256sum openapi-generator-config.yaml|cut -d' ' -f1)"},"build":{"go":"$(go version)","runUrl":"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"},"verification":{"build":"passed","behavior":"passed"}}
           EOF
+          jq --arg semantic "$MEANINGFUL_SHA" --arg config "$(jq -r .configurationSha256 candidate/api-compatibility.json)" '.sdk.meaningfulSourceSha256=$semantic | .configuration.sha256=$config' candidate/generation-manifest.json > candidate/manifest.tmp
+          mv candidate/manifest.tmp candidate/generation-manifest.json
           printf '{"spec_tag":"%s","sdk_version":"%s","state":"%s","sdk_sha":"%s","run_attempt":"%s"}\n' "$SPEC_TAG" "$SDK_VERSION" "$(jq -r .status candidate/api-compatibility.json)" "$SDK_SHA" "$GITHUB_RUN_ATTEMPT" > candidate/result.json
           (cd candidate && find . -type f -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/SHA256SUMS")
           cp "$RUNNER_TEMP/SHA256SUMS" candidate/SHA256SUMS
