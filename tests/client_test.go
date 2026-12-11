@@ -3,11 +3,12 @@ package openplexapi_test
 import (
 	"context"
 	"encoding/json"
+	openplexapi "github.com/OpenPlexApi/OpenPlexApi.Go.SDK"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
-
-	openplexapi "github.com/OpenPlexApi/OpenPlexApi.Go.SDK"
 )
 
 func TestHostedAccountDestinationAndHeaders(t *testing.T) {
@@ -121,5 +122,35 @@ func TestNumericStringUnionPreservesWireVariant(t *testing.T) {
 	}
 	if _, ok := wire["albumPeak"].(string); !ok {
 		t.Fatalf("albumPeak wire string coerced: %s", encoded)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestDefaultPlexTvV2RoutingAndQuerySerialization(t *testing.T) {
+	requests := make(chan *http.Request, 1)
+	configuration := openplexapi.NewConfiguration()
+	configuration.HTTPClient = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		requests <- request.Clone(context.Background())
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`[]`)), Request: request}, nil
+	})}
+	client := openplexapi.NewAPIClient(configuration)
+	_, response, err := client.PlexTvV2PlexAPI.GetServerResources(context.Background()).XPlexClientIdentifier("fixture-device").IncludeHttps(openplexapi.BoolInt(1)).IncludeRelay(openplexapi.BoolInt(0)).IncludeIPv6(openplexapi.BoolInt(1)).Execute()
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	request := <-requests
+	if request.URL.Scheme != "https" || request.URL.Host != "plex.tv" || request.URL.Path != "/api/v2/resources" {
+		t.Fatalf("unexpected default plex.tv v2 route: %s", request.URL)
+	}
+	for key, value := range map[string]string{"includeHttps": "1", "includeRelay": "0", "includeIPv6": "1"} {
+		if got := request.URL.Query().Get(key); got != value {
+			t.Errorf("unexpected %s query value: got %q want %q", key, got, value)
+		}
 	}
 }
