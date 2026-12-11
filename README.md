@@ -25,3 +25,5 @@ The candidate uses native Go generator mappings: `enumClassPrefix` to keep enum 
 ## Verified locally
 
 Clean generation from the checksum-verified spec `v0.3.0` compiles and passes the external HTTP consumer test. Native API export and comparison of identical exports pass, as do the version-gate tests. Workflow provenance checks reject wrong attempts, failed runs and wrong branches. Live GitHub/tag-publication rehearsal remains pending; publication is not activated.
+
+The post-push audit moved candidate downloads outside the publication checkout, added explicit selected-source approval, and changed baseline selection to the highest stable SemVer across release pages. Version stamping still affects the full-tree no-change hash; it can request an unnecessary release and remains an unresolved audit finding.
