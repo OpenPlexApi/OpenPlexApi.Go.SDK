@@ -26,3 +26,7 @@ jq '.sdkTreeSha256 = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 mv "$review.tmp" "$review"
 if "$gate" "$assessment" "$review" "$output" >"$tmp/stale.log" 2>&1; then echo 'stale review unexpectedly passed' >&2; exit 1; fi
 grep -q 'Review evidence does not match candidate' "$tmp/stale.log"
+jq '.apiCompatibility="compatible" | .requiredBump="none" | .candidateVersion="1.0.1"' "$assessment" > "$assessment.tmp"
+mv "$assessment.tmp" "$assessment"
+"$gate" "$assessment" - "$output"
+jq -e '.status == "no-change" and .requiredBump == "none"' "$output" >/dev/null
