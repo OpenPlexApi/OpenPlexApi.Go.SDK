@@ -23,7 +23,7 @@ func sourceDigest(root string) (string, error) {
 		if entry.IsDir() { return nil }
 		relative, err := filepath.Rel(root, path)
 		if err != nil { return err }
-		if (strings.HasSuffix(relative, ".go") && !strings.HasSuffix(relative, "_test.go")) || relative == "go.mod" || relative == "go.sum" {
+		if (strings.HasSuffix(relative, ".go") && !strings.HasSuffix(relative, "_test.go")) || relative == "go.mod" || relative == "go.sum" || relative == "README.md" {
 			paths = append(paths, relative)
 		}
 		return nil

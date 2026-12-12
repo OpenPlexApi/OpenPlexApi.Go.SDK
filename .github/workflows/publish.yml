@@ -71,12 +71,14 @@ jobs:
           fi
           test -f src/go.mod
           test "$(head -n 1 src/go.mod)" = 'module github.com/OpenPlexApi/OpenPlexApi.Go.SDK'
+          cmp -- README.md src/README.md
           tag="v$version"
           source_sha="$(jq -r .sdk.inputCommit generation-manifest.json)"
           manifest="$PWD/generation-manifest.json"
           cd "$GITHUB_WORKSPACE"
           git fetch origin "$source_sha"
           git checkout --detach "$source_sha"
+          cmp -- "$OLDPWD/README.md" README.md
           git rm -rf --ignore-unmatch :/
           cp -a "$OLDPWD/src/." .
           git add -A

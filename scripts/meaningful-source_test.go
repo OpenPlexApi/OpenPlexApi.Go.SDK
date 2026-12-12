@@ -28,8 +28,8 @@ func TestVersionStampsDoNotChangeSemanticDigest(t *testing.T) {
 	contents, _ := os.ReadFile(filepath.Join(root, "configuration.go"))
 	if string(contents) == string(original) { t.Fatal("fixture did not change artifact source") }
 	if string(contents) != "package sdk\n// API version: 0.4.0\nvar config = Config{UserAgent: \"OpenAPI-Generator/0.2.0/go\"}\n" { t.Fatal("fingerprinting rewrote generated source") }
-	write("README.md", "generated documentation version 99\n")
-	if read() != before { t.Fatal("documentation affected runtime digest") }
+	write("README.md", "release documentation version 99\n")
+	if read() == before { t.Fatal("README change was lost from lifecycle fingerprint") }
 	write("client.go", "package sdk\nfunc Value() int { return 2 }\n")
 	if read() == before { t.Fatal("runtime change was lost") }
 	write("client.go", "package sdk\nfunc Value() int { return 1 }\n")
